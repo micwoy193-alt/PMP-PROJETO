@@ -94,6 +94,13 @@
         .user-pos-marker { background: #007AFF; border: 3px solid white; border-radius: 50%; width: 18px; height: 18px; box-shadow: 0 0 12px #007AFF; animation: pulseBlue 2s infinite; }
         @keyframes pulseBlue { 0%,100% { box-shadow: 0 0 0 0 rgba(0,122,255,0.7); } 70% { box-shadow: 0 0 0 16px rgba(0,122,255,0); } }
 
+        /* Marcador de outros patrulheiros */
+        .patrol-marker { border-radius: 50%; width: 22px; height: 22px; border: 3px solid white; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: bold; color: white; box-shadow: 0 2px 8px rgba(0,0,0,0.4); }
+        .patrol-master  { background: #6B35A8; box-shadow: 0 0 10px rgba(107,53,168,0.8); }
+        .patrol-manager { background: #4A6FD4; box-shadow: 0 0 10px rgba(74,111,212,0.8); }
+        .patrol-patrol  { background: #2E7D32; box-shadow: 0 0 10px rgba(46,125,50,0.8); }
+        .patrol-me      { background: #007AFF; box-shadow: 0 0 12px rgba(0,122,255,0.9); animation: pulseBlue 2s infinite; }
+
         .map-legend { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: 10px; color: var(--muted); }
         .legend-item { display: flex; align-items: center; gap: 5px; }
         .legend-dot { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
@@ -175,6 +182,15 @@
         #gps-status { font-size: 10px; color: var(--muted); text-align: center; margin-top: 8px; padding: 6px; background: white; border-radius: 8px; border: 1px solid var(--border); }
 
         .restore-btn { background: none; border: none; color: #aaa; font-size: 10px; margin-top: 18px; text-decoration: underline; cursor: pointer; display: block; text-align: center; width: 100%; }
+
+        /* ── MODAL DE EDIÇÃO ── */
+        .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:9000; display:none; align-items:center; justify-content:center; padding:15px; }
+        .modal-overlay.active { display:flex; }
+        .modal-box { background:#fff; border-radius:18px; width:100%; max-width:480px; max-height:90vh; overflow-y:auto; padding:20px; box-shadow:0 20px 60px rgba(0,0,0,0.4); }
+        .modal-title { color:var(--brand); font-weight:bold; font-size:13px; text-transform:uppercase; letter-spacing:.5px; margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; }
+        .modal-close { background:none; border:none; font-size:22px; cursor:pointer; color:var(--muted); line-height:1; }
+        .btn-loc-atual { background:#1565C0; color:white; padding:11px; border-radius:10px; border:none; font-size:11px; font-weight:bold; display:flex; align-items:center; justify-content:center; gap:5px; margin-bottom:8px; width:100%; cursor:pointer; }
+        .btn-loc-atual:active { transform:scale(0.97); }
 
         .auth-logo-img {
             width: 150px; height: 150px; object-fit: contain;
@@ -273,8 +289,12 @@
     <div id="sec-mapa" class="content active">
         <div id="map-main"></div>
         <div id="gps-status">⏳ Aguardando localização GPS...</div>
+        <div id="online-count" style="font-size:11px;color:var(--success);text-align:center;margin-top:4px;padding:4px;background:#E8F5E9;border-radius:8px;display:none;"></div>
         <div class="map-legend">
             <div class="legend-item"><span class="legend-dot" style="background:#007AFF; box-shadow:0 0 6px #007AFF;"></span> Sua posição</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#2E7D32;"></span> Patrulheiro</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#4A6FD4;"></span> Gestor</div>
+            <div class="legend-item"><span class="legend-dot" style="background:#6B35A8;"></span> Master</div>
             <div class="legend-item"><span class="legend-dot" style="background:#C62828;"></span> Medida protetiva</div>
             <div class="legend-item"><span class="legend-dot" style="background:#FF6F00; border:2px dashed #FF6F00; width:14px; height:14px; border-radius:50%; background:transparent;"></span> MP vencida</div>
         </div>
@@ -320,7 +340,10 @@
             </div>
 
             <div class="input-group"><label>Rua e Número *</label><input type="text" id="v-rua" placeholder="Ex: Rua das Flores, 123"></div>
-            <button class="btn btn-secondary" onclick="locate()" style="margin-bottom:5px;">🔍 LOCALIZAR NO MAPA</button>
+            <div style="display:flex;gap:8px;margin-bottom:5px;">
+                <button class="btn btn-secondary" onclick="locate()" style="margin:0;flex:1;">🔍 LOCALIZAR NO MAPA</button>
+                <button class="btn-loc-atual" onclick="useCurrentLocation()" style="flex:1;margin:0;" id="btn-loc-atual">📍 LOCALIZAÇÃO ATUAL</button>
+            </div>
             <div id="map-select"></div>
 
             <div class="input-group"><label>Validade da MPU *</label><input type="date" id="v-valid"></div>
@@ -595,6 +618,7 @@ let gpsWatchId = null;
 // Duas camadas independentes — nunca se sobrepõem
 let layerVictims = null;   // medidas protetivas (fixas)
 let layerGPS    = null;    // posição do usuário (tempo real)
+let layerUsers  = null;    // outros patrulheiros online
 let mapRefreshInterval = null;
 
 // ═══════════════════════════════════════════════
@@ -653,6 +677,10 @@ function doLogout() {
     addLog('LOGOUT', `Logout - ${curUser.rank} ${curUser.name || curUser.id}`, curUser.id);
     if (gpsWatchId) navigator.geolocation.clearWatch(gpsWatchId);
     if (mapRefreshInterval) clearInterval(mapRefreshInterval);
+    // Remove presença online
+    if (fbConnected) {
+        db.collection('online_users').doc(String(curUser.id)).delete().catch(() => {});
+    }
     curUser = null; location.reload();
 }
 
@@ -881,6 +909,14 @@ function initMapMain() {
     // ── CAMADA 2: GPS do usuário ──────────────────
     layerGPS = L.layerGroup().addTo(mapM);
 
+    // ── CAMADA 3: Outros patrulheiros online ─────
+    layerUsers = L.layerGroup().addTo(mapM);
+    if (fbConnected) {
+        db.collection('online_users').onSnapshot(snap => {
+            renderOnlineUsers(snap.docs.map(d => d.data()));
+        });
+    }
+
     if (navigator.geolocation) {
         gpsWatchId = navigator.geolocation.watchPosition(
             pos => updateUserPosition(pos),
@@ -910,10 +946,10 @@ function updateUserPosition(pos) {
         fillOpacity: 0.08, weight: 1
     }).addTo(layerGPS);
 
-    // Ícone pulsante do usuário
-    const icon = L.divIcon({ className: 'user-pos-marker', iconSize: [18, 18] });
-    const m = L.marker(latlng, { icon, zIndexOffset: 2000 }).addTo(layerGPS);
-    m.bindPopup(`<b>📍 Sua posição</b><br><small>Precisão: ±${Math.round(accuracy)}m</small><br><small>${new Date().toLocaleTimeString('pt-BR')}</small>`);
+    // Ícone pulsante do usuário (eu mesmo)
+    const icon = L.divIcon({ className: 'patrol-marker patrol-me', iconSize: [22, 22], html: '👤' });
+    const m = L.marker(latlng, { icon, zIndexOffset: 3000 }).addTo(layerGPS);
+    m.bindPopup(`<b>📍 ${curUser.rank} ${curUser.name}</b><br><small>Você — online agora</small><br><small>Precisão: ±${Math.round(accuracy)}m</small>`);
 
     // Centraliza no primeiro fix
     if (!userMarker) {
@@ -923,6 +959,78 @@ function updateUserPosition(pos) {
 
     document.getElementById('gps-status').innerHTML =
         `✅ GPS ativo &nbsp;|&nbsp; Precisão: ±${Math.round(accuracy)}m &nbsp;|&nbsp; ${new Date().toLocaleTimeString('pt-BR')}`;
+
+    // Publica posição no Firebase (tempo real — outros usuários verão)
+    if (fbConnected && curUser) {
+        const tsNow = Date.now();
+        db.collection('online_users').doc(String(curUser.id)).set({
+            id: curUser.id,
+            name: curUser.name || curUser.id,
+            rank: curUser.rank || '',
+            role: curUser.role,
+            city: curUser.city || '',
+            lat, lng,
+            accuracy: Math.round(accuracy),
+            ts: tsNow,
+            tsStr: new Date().toLocaleTimeString('pt-BR')
+        }).catch(() => {});
+    }
+}
+
+// Renderiza todos os outros patrulheiros online na camada 3
+function renderOnlineUsers(usersOnline) {
+    if (!mapM || !layerUsers) return;
+    layerUsers.clearLayers();
+
+    const agora = Date.now();
+    const LIMITE_MS = 10 * 60 * 1000; // 10 minutos sem atualizar = offline
+    let countOnline = 0;
+
+    usersOnline.forEach(u => {
+        if (!curUser) return;
+        if (u.id == curUser.id) return; // não renderiza o próprio usuário aqui
+        if (!u.lat || !u.lng) return;
+        if (agora - u.ts > LIMITE_MS) return; // muito antigo, ignora
+
+        countOnline++;
+
+        // Cor por perfil
+        const roleClass = u.role === 'master' ? 'patrol-master' : u.role === 'manager' ? 'patrol-manager' : 'patrol-patrol';
+        const initial = (u.name || u.rank || '?')[0].toUpperCase();
+
+        const icon = L.divIcon({
+            className: `patrol-marker ${roleClass}`,
+            iconSize: [26, 26],
+            html: `<span style="font-size:11px;font-weight:bold;">${initial}</span>`
+        });
+
+        const marker = L.marker([u.lat, u.lng], { icon, zIndexOffset: 2500 }).addTo(layerUsers);
+
+        const minutosAtras = Math.floor((agora - u.ts) / 60000);
+        const tempoStr = minutosAtras === 0 ? 'agora' : `há ${minutosAtras} min`;
+        const roleLabel = u.role === 'master' ? '⭐ Master' : u.role === 'manager' ? '🛡 Gestor' : '👮 Patrulheiro';
+
+        marker.bindPopup(`
+            <div style="font-family:'Segoe UI',sans-serif;min-width:160px;">
+                <b style="font-size:13px;">${u.rank} ${u.name}</b><br>
+                <span style="font-size:10px;color:#666;">${roleLabel}</span><br>
+                <span style="font-size:10px;color:#666;">📍 ${u.city || ''}</span><br>
+                <span style="font-size:10px;color:#1B5E20;">🕐 Atualizado ${tempoStr}</span><br>
+                <span style="font-size:10px;color:#999;">Precisão: ±${u.accuracy || '?'}m</span>
+            </div>
+        `);
+    });
+
+    // Atualiza contador online
+    const countEl = document.getElementById('online-count');
+    if (countEl) {
+        if (countOnline > 0) {
+            countEl.style.display = 'block';
+            countEl.innerHTML = `🟢 ${countOnline} patrulheiro${countOnline > 1 ? 's' : ''} online agora`;
+        } else {
+            countEl.style.display = 'none';
+        }
+    }
 }
 
 // Atualiza SOMENTE a camada de vítimas — nunca toca no GPS
@@ -1027,7 +1135,8 @@ function renderVictims() {
                 : `<span class="badge-p badge-v">✅ MPU: ${validFmt} (${daysLeft}d)</span>`}
             <div style="display:flex;gap:8px;margin-top:10px;clear:both;">
                 <a href="https://www.google.com/maps/dir/?api=1&destination=${v.lat},${v.lng}" target="_blank" class="btn-gps" style="flex:1;margin:0;">🗺️ ROTA GPS</a>
-                ${isAdmin ? `<button class="btn btn-danger btn-sm" onclick="deleteV(${v.id})">🗑</button>` : ''}
+                ${isAdmin ? `<button class="btn btn-secondary btn-sm" onclick="editV(${v.id})" style="margin:0;">✏️</button>` : ''}
+                ${isAdmin ? `<button class="btn btn-danger btn-sm" onclick="deleteV(${v.id})" style="margin:0;">🗑</button>` : ''}
             </div>
         </div>`;
     }).join('');
@@ -1214,7 +1323,7 @@ function _renderGrade(list, today, isAdmin) {
         const rgLine = v.a_rg ? `<div class="agressor-card-info">📄 ${v.a_rg}</div>` : '';
         const aRuaLine = v.a_rua ? `<div class="agressor-card-info">🏠 ${v.a_rua}</div>` : '';
         const delBtn = isAdmin
-            ? `<button class="agressor-card-del" onclick="deleteAgressor(${v.id})">🗑️ Excluir</button>`
+            ? `<div style="display:flex;gap:6px;margin-top:6px;"><button class="agressor-card-del" style="flex:1;" onclick="editAgressor(${v.id})">✏️ Editar</button><button class="agressor-card-del" onclick="deleteAgressor(${v.id})">🗑️ Excluir</button></div>`
             : '';
         return `
         <div class="agressor-card">
@@ -1251,7 +1360,7 @@ function _renderLista(list, today, isAdmin) {
         const badgeText = expired ? `⚠️ Vencida ${validFmt}` : `✅ ${validFmt}`;
         const foto = v.foto || 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png';
         const delCell = isAdmin
-            ? `<td><button class="alt-del" onclick="deleteAgressor(${v.id})" title="Excluir">🗑️</button></td>`
+            ? `<td><button class="alt-del" onclick="editAgressor(${v.id})" title="Editar" style="margin-right:4px;">✏️</button><button class="alt-del" onclick="deleteAgressor(${v.id})" title="Excluir">🗑️</button></td>`
             : '<td></td>';
         const aRua = v.a_rua || '—';
         const rg = v.a_rg || '—';
@@ -1391,9 +1500,139 @@ function confirmRestore() {
 }
 
 // ═══════════════════════════════════════════════
+//  LOCALIZAÇÃO ATUAL NO CADASTRO
+// ═══════════════════════════════════════════════
+function useCurrentLocation() {
+    const btn = document.getElementById('btn-loc-atual');
+    if (!navigator.geolocation) return alert('⚠️ Geolocalização não suportada neste dispositivo.');
+    if (btn) { btn.textContent = '⏳ Obtendo...'; btn.disabled = true; }
+    navigator.geolocation.getCurrentPosition(
+        pos => {
+            const { latitude: lat, longitude: lng } = pos.coords;
+            curLat = lat; curLng = lng;
+            if (mapS) {
+                if (markerS) mapS.removeLayer(markerS);
+                markerS = L.marker([lat, lng]).addTo(mapS);
+                mapS.setView([lat, lng], 17);
+            }
+            if (btn) { btn.textContent = '✅ Localização usada'; btn.disabled = false; }
+        },
+        err => {
+            if (btn) { btn.textContent = '📍 LOCALIZAÇÃO ATUAL'; btn.disabled = false; }
+            alert('⚠️ Não foi possível obter localização: ' + err.message);
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+}
+
+// ═══════════════════════════════════════════════
+//  EDIÇÃO DE MEDIDAS PROTETIVAS
+// ═══════════════════════════════════════════════
+function populateEditCidades() {
+    const sel = document.getElementById('edit-cidade');
+    if (!sel) return;
+    sel.innerHTML = '<option value="">-- Selecione --</option>';
+    CIDADES.forEach(c => {
+        const o = document.createElement('option');
+        o.value = c; o.textContent = c;
+        sel.appendChild(o);
+    });
+}
+
+function editV(id) { editAgressor(id); }
+
+function editAgressor(id) {
+    victims = loadVictims();
+    const v = victims.find(x => x.id == id);
+    if (!v) return alert('Registro não encontrado.');
+    populateEditCidades();
+    document.getElementById('edit-id').value = v.id;
+    document.getElementById('edit-cidade').value = v.city || '';
+    document.getElementById('edit-vnome').value = v.v_nome || '';
+    document.getElementById('edit-rua').value = v.rua || '';
+    document.getElementById('edit-valid').value = v.valid || '';
+    document.getElementById('edit-anome').value = v.a_nome || '';
+    document.getElementById('edit-arua').value = v.a_rua || '';
+    document.getElementById('edit-arg').value = v.a_rg || '';
+    document.getElementById('edit-raio').value = v.dist || 300;
+    document.getElementById('modal-edit').classList.add('active');
+}
+
+function closeEditModal() {
+    document.getElementById('modal-edit').classList.remove('active');
+}
+
+function saveEdit() {
+    const id = document.getElementById('edit-id').value;
+    const city  = document.getElementById('edit-cidade').value.trim();
+    const vnome = document.getElementById('edit-vnome').value.trim();
+    const rua   = document.getElementById('edit-rua').value.trim();
+    const valid = document.getElementById('edit-valid').value;
+    const anome = document.getElementById('edit-anome').value.trim();
+    const arua  = document.getElementById('edit-arua').value.trim();
+    const arg   = document.getElementById('edit-arg').value.trim();
+    const raio  = document.getElementById('edit-raio').value;
+
+    if (!city)  return alert('⚠️ Selecione a cidade.');
+    if (!vnome) return alert('⚠️ Informe o nome da vítima.');
+    if (!rua)   return alert('⚠️ Informe o endereço.');
+    if (!anome) return alert('⚠️ Informe o nome do agressor.');
+    if (!valid) return alert('⚠️ Informe a validade da MPU.');
+
+    victims = loadVictims();
+    const idx = victims.findIndex(x => x.id == id);
+    if (idx < 0) return alert('Registro não encontrado.');
+
+    const old = victims[idx];
+    victims[idx] = { ...old, city, v_nome: vnome, rua, valid, a_nome: anome, a_rua: arua, a_rg: arg, dist: raio, updatedAt: new Date().toISOString(), updatedBy: curUser.id };
+    saveVictims(victims);
+    if (fbConnected) {
+        db.collection('victims').doc(String(id)).set(victims[idx]).catch(e => console.warn(e));
+    }
+    addLog('VICTIM', `Medida protetiva editada: ${vnome} — Agressor: ${anome} — ${city}`, curUser.id);
+    closeEditModal();
+    renderVictims();
+    renderMarkersOnMap();
+    const agSec = document.getElementById('sec-agressores');
+    if (agSec && agSec.classList.contains('active')) renderAgressores();
+    alert('✅ Medida protetiva atualizada com sucesso!');
+}
+
+// ═══════════════════════════════════════════════
 //  INICIALIZAÇÃO
 // ═══════════════════════════════════════════════
 initApp(); // inicia app com Firebase
 </script>
+<!-- ══════════════════ MODAL DE EDIÇÃO ══════════════════ -->
+<div id="modal-edit" class="modal-overlay">
+    <div class="modal-box">
+        <div class="modal-title">
+            ✏️ Editar Medida Protetiva
+            <button class="modal-close" onclick="closeEditModal()">✕</button>
+        </div>
+        <input type="hidden" id="edit-id">
+
+        <div class="input-group"><label>Cidade *</label>
+            <select id="edit-cidade"><option value="">-- Selecione --</option></select>
+        </div>
+        <div class="input-group"><label>Nome da Vítima *</label><input type="text" id="edit-vnome" placeholder="Nome completo"></div>
+        <div class="input-group"><label>Rua e Número *</label><input type="text" id="edit-rua" placeholder="Ex: Rua das Flores, 123"></div>
+        <div class="input-group"><label>Validade da MPU *</label><input type="date" id="edit-valid"></div>
+
+        <div style="background:#FFF5F7; padding:14px; border-radius:12px; border:1px solid #FFD1D9; margin:10px 0;">
+            <div class="card-title" style="margin-bottom:10px;">🚨 Dados do Agressor</div>
+            <div class="input-group"><label>Nome do Agressor *</label><input type="text" id="edit-anome" placeholder="Nome completo"></div>
+            <div class="input-group"><label>Endereço do Agressor</label><input type="text" id="edit-arua" placeholder="Rua, número, bairro"></div>
+            <div class="two-col">
+                <div class="input-group"><label>RG / CPF</label><input type="text" id="edit-arg"></div>
+                <div class="input-group"><label>Distância mínima (m)</label><input type="number" id="edit-raio" min="50" max="2000"></div>
+            </div>
+        </div>
+
+        <button class="btn btn-primary" style="margin-top:8px;" onclick="saveEdit()">💾 SALVAR ALTERAÇÕES</button>
+        <button class="btn btn-secondary" onclick="closeEditModal()">Cancelar</button>
+    </div>
+</div>
+
 </body>
 </html>
