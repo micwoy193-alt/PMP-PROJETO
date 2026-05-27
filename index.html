@@ -1115,8 +1115,33 @@ function saveVictim() {
     saveVictims(victims);
     if (fbConnected) _fbAddVictim(newVic); // salva na nuvem
     addLog('VICTIM', `Medida protetiva cadastrada: ${nome} — Agressor: ${aNome} — ${city}`, curUser.id);
-    alert("✅ Medida Protetiva registrada com sucesso!");
-    location.reload();
+
+    // Limpa o formulário sem reiniciar o sistema
+    document.getElementById('v-nome').value = '';
+    document.getElementById('v-rua').value = '';
+    document.getElementById('v-cep').value = '';
+    document.getElementById('v-valid').value = '';
+    document.getElementById('a-nome').value = '';
+    document.getElementById('a-rua').value = '';
+    document.getElementById('a-rg').value = '';
+    document.getElementById('a-raio').value = '300';
+    document.getElementById('img-pre').style.display = 'none';
+    document.getElementById('img-pre').src = '';
+    curImg = '';
+    if (markerS) { mapS.removeLayer(markerS); markerS = null; }
+
+    // Atualiza lista e mapa
+    renderVictims();
+    renderMarkersOnMap();
+
+    // Feedback visual no botão
+    const btn = document.querySelector('#sec-admin .btn-primary');
+    if (btn) {
+        const orig = btn.innerHTML;
+        btn.innerHTML = '✅ SALVO COM SUCESSO!';
+        btn.style.background = 'var(--success)';
+        setTimeout(() => { btn.innerHTML = orig; btn.style.background = ''; }, 2500);
+    }
 }
 
 function deleteV(id) {
